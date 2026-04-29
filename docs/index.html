@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Epub2md</title>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f7f4;
+      --fg: #202124;
+      --muted: #6a6f76;
+      --line: #cfd4d9;
+      --panel: #ffffff;
+      --accent: #176f7a;
+      --accent-strong: #0f5660;
+      --bad: #9d2c23;
+      --good: #1f7a4d;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #171819;
+        --fg: #f2f2ef;
+        --muted: #a8adb2;
+        --line: #3a3f44;
+        --panel: #222426;
+        --accent: #62b6c3;
+        --accent-strong: #88d1dc;
+        --bad: #f0786f;
+        --good: #73d59d;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+    }
+
+    main {
+      width: min(920px, calc(100vw - 32px));
+      margin: 0 auto;
+      padding: 48px 0;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      gap: 24px;
+      align-items: flex-end;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 34px;
+      line-height: 1.05;
+      letter-spacing: 0;
+    }
+
+    .sub {
+      margin: 10px 0 0;
+      color: var(--muted);
+      max-width: 620px;
+      line-height: 1.45;
+    }
+
+    .privacy {
+      font-size: 13px;
+      color: var(--muted);
+      text-align: right;
+      max-width: 220px;
+      line-height: 1.35;
+    }
+
+    .drop {
+      min-height: 260px;
+      border: 2px dashed var(--line);
+      background: var(--panel);
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 28px;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+
+    .drop.dragging {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+    }
+
+    .drop-title {
+      font-size: 22px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .drop-copy {
+      color: var(--muted);
+      line-height: 1.45;
+      margin-bottom: 22px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    button, select {
+      font: inherit;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--fg);
+      min-height: 40px;
+      padding: 0 12px;
+    }
+
+    button {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: white;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    button:hover { background: var(--accent-strong); }
+    button:disabled { cursor: not-allowed; opacity: 0.58; }
+
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    input[type="file"] { display: none; }
+
+    .status {
+      margin-top: 18px;
+      min-height: 28px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .status.good { color: var(--good); }
+    .status.bad { color: var(--bad); }
+
+    .log {
+      margin-top: 20px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      min-height: 160px;
+      max-height: 320px;
+      overflow: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+
+    footer {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.45;
+      margin-top: 18px;
+    }
+
+    @media (max-width: 680px) {
+      main { padding: 28px 0; }
+      header { display: block; }
+      .privacy {
+        text-align: left;
+        max-width: none;
+        margin-top: 12px;
+      }
+      h1 { font-size: 30px; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div>
+        <h1>Epub2md</h1>
+        <p class="sub">Convert EPUB books into chapter-oriented Markdown files. Drop a book in, then download a zip containing <code>index.md</code> and a <code>chapters/</code> folder.</p>
+      </div>
+      <div class="privacy">Runs in your browser. The EPUB file is not uploaded to a server.</div>
+    </header>
+
+    <section id="drop" class="drop">
+      <div>
+        <div class="drop-title">Drop EPUB files here</div>
+        <div class="drop-copy">Part/chapter tables of contents are detected automatically. Multiple files are supported.</div>
+        <div class="controls">
+          <button id="choose" type="button">Choose EPUB Files</button>
+          <label>
+            Split
+            <select id="splitMode">
+              <option value="auto">Auto</option>
+              <option value="toc1">TOC depth 1</option>
+              <option value="toc2">TOC depth 2</option>
+              <option value="spine">Raw spine files</option>
+            </select>
+          </label>
+        </div>
+        <input id="fileInput" type="file" accept=".epub,application/epub+zip" multiple>
+        <div id="status" class="status">Ready</div>
+      </div>
+    </section>
+
+    <div id="log" class="log">No files converted yet.</div>
+
+    <footer>
+      Browser note: this page uses JSZip from jsDelivr. Host it with GitHub Pages and people can use it without installing a macOS app.
+    </footer>
+  </main>
+
+  <script>
+    const drop = document.getElementById("drop");
+    const choose = document.getElementById("choose");
+    const fileInput = document.getElementById("fileInput");
+    const statusEl = document.getElementById("status");
+    const logEl = document.getElementById("log");
+    const splitModeEl = document.getElementById("splitMode");
+    const XHTML_MEDIA_TYPES = new Set(["application/xhtml+xml", "text/html"]);
+
+    choose.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => convertFiles([...fileInput.files]));
+    drop.addEventListener("dragover", event => {
+      event.preventDefault();
+      drop.classList.add("dragging");
+    });
+    drop.addEventListener("dragleave", () => drop.classList.remove("dragging"));
+    drop.addEventListener("drop", event => {
+      event.preventDefault();
+      drop.classList.remove("dragging");
+      convertFiles([...event.dataTransfer.files].filter(file => file.name.toLowerCase().endsWith(".epub")));
+    });
+
+    async function convertFiles(files) {
+      if (!files.length) return setStatus("Choose or drop at least one .epub file.", "bad");
+      choose.disabled = true;
+      setStatus(`Converting ${files.length} EPUB file${files.length === 1 ? "" : "s"}...`);
+
+      try {
+        for (const file of files) {
+          log(`Reading ${file.name}`);
+          const result = await convertEpub(file, splitModeEl.value);
+          downloadBlob(result.blob, result.filename);
+          log(`Wrote ${result.chapterCount} chapter files -> ${result.filename}`);
+        }
+        setStatus("Done. Check your downloads folder.", "good");
+      } catch (error) {
+        console.error(error);
+        log(`ERROR: ${error.message}`);
+        setStatus(error.message, "bad");
+      } finally {
+        choose.disabled = false;
+        fileInput.value = "";
+      }
+    }
+
+    async function convertEpub(file, splitMode) {
+      const inputZip = await JSZip.loadAsync(await file.arrayBuffer());
+      const opfPath = await findOpfPath(inputZip);
+      const pkg = await parseOpf(inputZip, opfPath);
+      const toc = await parseEpub3Nav(inputZip, pkg) || await parseEpub2Ncx(inputZip, pkg) || [];
+      const chapters = await buildChapters(inputZip, pkg, toc, splitMode);
+      const bookName = stripExtension(file.name);
+      const outputZip = new JSZip();
+      const root = `${bookName}-markdown`;
+
+      outputZip.file(`${root}/index.md`, indexMarkdown(bookName, chapters));
+      for (const chapter of chapters) {
+        outputZip.file(`${root}/chapters/${chapterFilename(chapter)}`, chapterMarkdown(chapter));
+      }
+
+      return {
+        blob: await outputZip.generateAsync({ type: "blob" }),
+        filename: `${bookName}-markdown.zip`,
+        chapterCount: chapters.length
+      };
+    }
+
+    async function findOpfPath(zip) {
+      const container = await readXml(zip, "META-INF/container.xml");
+      const rootfile = [...container.getElementsByTagName("*")]
+        .find(node => localName(node) === "rootfile" && node.getAttribute("full-path"));
+      if (!rootfile) throw new Error("Could not find OPF package path.");
+      return rootfile.getAttribute("full-path");
+    }
+
+    async function parseOpf(zip, opfPath) {
+      const doc = await readXml(zip, opfPath);
+      const manifest = new Map();
+      const spineIds = [];
+      let tocId = null;
+
+      for (const node of doc.getElementsByTagName("*")) {
+        if (localName(node) === "manifest") {
+          for (const item of [...node.children].filter(child => localName(child) === "item")) {
+            const id = item.getAttribute("id");
+            const href = item.getAttribute("href");
+            if (!id || !href) continue;
+            manifest.set(id, {
+              id,
+              href,
+              mediaType: item.getAttribute("media-type") || "",
+              properties: item.getAttribute("properties") || ""
+            });
+          }
+        }
+        if (localName(node) === "spine") {
+          tocId = node.getAttribute("toc");
+          for (const itemref of [...node.children].filter(child => localName(child) === "itemref")) {
+            const idref = itemref.getAttribute("idref");
+            if (idref) spineIds.push(idref);
+          }
+        }
+      }
+
+      if (!manifest.size) throw new Error("OPF manifest is empty.");
+      if (!spineIds.length) throw new Error("OPF spine is empty.");
+      return { opfPath, baseDir: dirname(opfPath), manifest, spineIds, tocId };
+    }
+
+    async function parseEpub3Nav(zip, pkg) {
+      const navItem = [...pkg.manifest.values()]
+        .find(item => item.properties.split(/\s+/).includes("nav") && XHTML_MEDIA_TYPES.has(item.mediaType));
+      if (!navItem) return null;
+      const navPath = splitHref(normZipPath(pkg.baseDir, navItem.href)).path;
+      const navDoc = await readHtml(zip, navPath);
+      const nav = [...navDoc.querySelectorAll("nav")].find(node => {
+        const type = node.getAttribute("epub:type") || node.getAttribute("type") || "";
+        return type.split(/\s+/).includes("toc");
+      });
+      const ol = nav?.querySelector("ol");
+      return ol ? parseNavOl(ol, dirname(navPath)) : null;
+    }
+
+    function parseNavOl(ol, baseDir) {
+      const entries = [];
+      for (const li of [...ol.children].filter(child => child.tagName.toLowerCase() === "li")) {
+        const link = [...li.children].find(child => ["a", "span"].includes(child.tagName.toLowerCase()));
+        const childOl = [...li.children].find(child => child.tagName.toLowerCase() === "ol");
+        if (!link) continue;
+        const title = cleanText(link.textContent) || "Untitled";
+        const href = link.getAttribute("href") || "";
+        const children = childOl ? parseNavOl(childOl, baseDir) : [];
+        if (href) entries.push({ title, href: normZipPath(baseDir, href), children });
+        else entries.push(...children);
+      }
+      return entries;
+    }
+
+    async function parseEpub2Ncx(zip, pkg) {
+      let ncxItem = pkg.tocId ? pkg.manifest.get(pkg.tocId) : null;
+      if (!ncxItem) ncxItem = [...pkg.manifest.values()].find(item => item.mediaType === "application/x-dtbncx+xml");
+      if (!ncxItem) return null;
+      const ncxPath = splitHref(normZipPath(pkg.baseDir, ncxItem.href)).path;
+      const doc = await readXml(zip, ncxPath);
+      const navMap = [...doc.getElementsByTagName("*")].find(node => localName(node) === "navMap");
+      return navMap ? parseNcxPoints(navMap, dirname(ncxPath)) : null;
+    }
+
+    function parseNcxPoints(parent, baseDir) {
+      const entries = [];
+      for (const point of [...parent.children].filter(child => localName(child) === "navPoint")) {
+        const label = [...point.getElementsByTagName("*")].find(node => localName(node) === "text");
+        const content = [...point.children].find(child => localName(child) === "content");
+        const children = parseNcxPoints(point, baseDir);
+        const title = cleanText(label?.textContent || "Untitled");
+        const href = content?.getAttribute("src") || "";
+        if (href) entries.push({ title, href: normZipPath(baseDir, href), children });
+        else entries.push(...children);
+      }
+      return entries;
+    }
+
+    async function buildChapters(zip, pkg, tocEntries, splitMode) {
+      const spine = spinePaths(pkg);
+      if (!spine.length) throw new Error("No XHTML/HTML files found in spine.");
+      if (splitMode === "spine" || !tocEntries.length) return spineChapters(zip, spine);
+
+      const candidates = splitCandidates(tocEntries, splitMode);
+      const spineSet = new Set(spine);
+      const flatToc = candidates.filter(entry => spineSet.has(splitHref(entry.href).path));
+      if (!flatToc.length) return spineChapters(zip, spine);
+
+      const spineIndex = new Map(spine.map((path, index) => [path, index]));
+      const unique = [];
+      const seen = new Set();
+      for (const entry of flatToc) {
+        const { path, fragment } = splitHref(entry.href);
+        const key = `${path}#${fragment}`;
+        if (!seen.has(key)) {
+          unique.push(entry);
+          seen.add(key);
+        }
+      }
+
+      const chapters = [];
+      const used = new Set();
+      const firstPath = splitHref(unique[0].href).path;
+      for (const path of spine.slice(0, spineIndex.get(firstPath))) {
+        chapters.push(await fullFileChapter(zip, path, chapters.length + 1));
+        used.add(path);
+      }
+
+      for (let i = 0; i < unique.length; i++) {
+        const entry = unique[i];
+        const start = splitHref(entry.href);
+        const next = unique[i + 1] ? splitHref(unique[i + 1].href) : null;
+        const range = await markdownForRange(zip, spine, spineIndex, start, next);
+        range.sourceFiles.forEach(path => used.add(path));
+        chapters.push({
+          index: chapters.length + 1,
+          title: entry.title,
+          href: entry.href,
+          sourceFiles: range.sourceFiles,
+          markdown: range.markdown
+        });
+      }
+
+      const tocPaths = new Set(unique.map(entry => splitHref(entry.href).path));
+      for (const path of spine.filter(path => !used.has(path) && !tocPaths.has(path))) {
+        chapters.push(await fullFileChapter(zip, path, chapters.length + 1));
+      }
+
+      chapters.sort((a, b) => spineIndex.get(a.sourceFiles[0]) - spineIndex.get(b.sourceFiles[0]) || a.index - b.index);
+      chapters.forEach((chapter, index) => chapter.index = index + 1);
+      return chapters;
+    }
+
+    async function spineChapters(zip, spine) {
+      const chapters = [];
+      for (let i = 0; i < spine.length; i++) chapters.push(await fullFileChapter(zip, spine[i], i + 1));
+      return chapters;
+    }
+
+    async function fullFileChapter(zip, path, index) {
+      return {
+        index,
+        title: fallbackTitle(path),
+        href: path,
+        sourceFiles: [path],
+        markdown: htmlToMarkdown(await zipText(zip, path))
+      };
+    }
+
+    function splitCandidates(tocEntries, splitMode) {
+      if (splitMode === "toc1") return flattenToc(tocEntries, 1);
+      if (splitMode === "toc2") return flattenToc(tocEntries, 2);
+      const flat = [];
+      for (const entry of tocEntries) {
+        flat.push({ title: entry.title, href: entry.href, children: [] });
+        if (entry.children?.length && /^(part|book|section)\b/i.test(entry.title.trim())) {
+          flat.push(...entry.children.map(child => ({ title: child.title, href: child.href, children: [] })));
+        }
+      }
+      return flat;
+    }
+
+    function flattenToc(entries, maxDepth, depth = 1) {
+      const flat = [];
+      for (const entry of entries) {
+        flat.push(entry);
+        if (depth < maxDepth && entry.children?.length) flat.push(...flattenToc(entry.children, maxDepth, depth + 1));
+      }
+      return flat;
+    }
+
+    async function markdownForRange(zip, spine, spineIndex, start, next) {
+      const startIdx = spineIndex.get(start.path);
+      const endIdx = next ? spineIndex.get(next.path) : spine.length - 1;
+      const sourceFiles = spine.slice(startIdx, endIdx + 1);
+      const parts = [];
+
+      if (next && next.path === start.path) {
+        const html = await zipText(zip, start.path);
+        parts.push(htmlToMarkdown(htmlSlice(html, start.fragment, next.fragment)));
+      } else {
+        const startHtml = await zipText(zip, start.path);
+        parts.push(htmlToMarkdown(htmlSlice(startHtml, start.fragment, "")));
+        for (const path of spine.slice(startIdx + 1, endIdx)) parts.push(htmlToMarkdown(await zipText(zip, path)));
+        if (next) {
+          const endHtml = await zipText(zip, next.path);
+          const prefix = htmlSlice(endHtml, "", next.fragment);
+          if (prefix.trim()) parts.push(htmlToMarkdown(prefix));
+        }
+      }
+
+      return {
+        markdown: parts.map(part => part.trim()).filter(Boolean).join("\n\n") + "\n",
+        sourceFiles
+      };
+    }
+
+    function htmlSlice(source, startFragment, endFragment) {
+      const start = anchorOffset(source, startFragment);
+      let end = endFragment ? anchorOffset(source, endFragment) : source.length;
+      if (end <= start) end = source.length;
+      return source.slice(start, end);
+    }
+
+    function anchorOffset(source, fragment) {
+      if (!fragment) return 0;
+      const pattern = new RegExp(`<[^>]+\\s(?:id|name)\\s*=\\s*(['"])${escapeRegExp(fragment)}\\1[^>]*>`, "i");
+      const match = pattern.exec(source);
+      return match ? match.index : 0;
+    }
+
+    function htmlToMarkdown(source) {
+      const doc = new DOMParser().parseFromString(source, "text/html");
+      const markdown = walkChildren(doc.body).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+      return markdown ? `${markdown}\n` : "";
+    }
+
+    function walkChildren(node, context = {}) {
+      return [...node.childNodes].map(child => walkNode(child, context)).join("");
+    }
+
+    function walkNode(node, context = {}) {
+      if (node.nodeType === Node.TEXT_NODE) return context.pre ? node.nodeValue : node.nodeValue.replace(/\s+/g, " ");
+      if (node.nodeType !== Node.ELEMENT_NODE) return "";
+      const tag = node.tagName.toLowerCase();
+      if (["script", "style", "svg", "math", "head"].includes(tag)) return "";
+      if (/^h[1-6]$/.test(tag)) return `\n\n${"#".repeat(Number(tag[1]))} ${walkChildren(node).trim()}\n\n`;
+      if (tag === "p") return context.list ? `${walkChildren(node).trim()} ` : `\n\n${walkChildren(node).trim()}\n\n`;
+      if (tag === "br") return "  \n";
+      if (tag === "strong" || tag === "b") return `**${walkChildren(node).trim()}**`;
+      if (tag === "em" || tag === "i") return `*${walkChildren(node).trim()}*`;
+      if (tag === "blockquote") return "\n\n" + walkChildren(node).trim().split(/\n+/).map(line => `> ${line.trim()}`).join("\n") + "\n\n";
+      if (tag === "ul" || tag === "ol") {
+        return "\n" + [...node.children].filter(child => child.tagName.toLowerCase() === "li")
+          .map((li, index) => `${tag === "ol" ? `${index + 1}.` : "-"} ${walkChildren(li, { list: true }).trim()}`)
+          .join("\n") + "\n";
+      }
+      if (tag === "li") return walkChildren(node, { list: true });
+      if (tag === "a") {
+        const href = node.getAttribute("href");
+        const text = walkChildren(node).trim();
+        return href ? `[${text || href}](${href})` : text;
+      }
+      if (tag === "img") {
+        const src = node.getAttribute("src");
+        return src ? `![${node.getAttribute("alt") || ""}](${src})` : "";
+      }
+      if (tag === "pre") return `\n\n\`\`\`\n${node.textContent.trim()}\n\`\`\`\n\n`;
+      if (tag === "code") return context.pre ? node.textContent : `\`${node.textContent}\``;
+      if (tag === "tr") return `\n| ${[...node.children].map(child => walkChildren(child).trim()).join(" | ")} |`;
+      if (tag === "td" || tag === "th") return walkChildren(node);
+      return walkChildren(node, context);
+    }
+
+    function indexMarkdown(bookName, chapters) {
+      return [`# ${bookName}`, "", "## Chapters", "", ...chapters.map(chapter => `- [${chapter.title}](chapters/${chapterFilename(chapter)})`), ""].join("\n");
+    }
+
+    function chapterMarkdown(chapter) {
+      const sourceFiles = chapter.sourceFiles.map(path => `- \`${path}\``).join("\n");
+      return `---\ntitle: ${yamlString(chapter.title)}\nindex: ${chapter.index}\nsource_href: ${yamlString(chapter.href)}\n---\n\n# ${chapter.title}\n\n## Source Files\n\n${sourceFiles}\n\n## Text\n\n${chapter.markdown}`;
+    }
+
+    function chapterFilename(chapter) {
+      return `${String(chapter.index).padStart(3, "0")}-${slugify(chapter.title, `chapter-${chapter.index}`)}.md`;
+    }
+
+    function spinePaths(pkg) {
+      const paths = [];
+      for (const idref of pkg.spineIds) {
+        const item = pkg.manifest.get(idref);
+        if (item && XHTML_MEDIA_TYPES.has(item.mediaType)) paths.push(splitHref(normZipPath(pkg.baseDir, item.href)).path);
+      }
+      return paths;
+    }
+
+    async function readXml(zip, path) {
+      const doc = new DOMParser().parseFromString(await zipText(zip, path), "application/xml");
+      if (doc.querySelector("parsererror")) throw new Error(`Could not parse XML: ${path}`);
+      return doc;
+    }
+
+    async function readHtml(zip, path) {
+      return new DOMParser().parseFromString(await zipText(zip, path), "text/html");
+    }
+
+    async function zipText(zip, path) {
+      const file = zip.file(path);
+      if (!file) throw new Error(`Missing EPUB file: ${path}`);
+      return file.async("text");
+    }
+
+    function normZipPath(baseDir, href) {
+      const { path, fragment } = splitHref(href);
+      const parts = [...baseDir.split("/"), ...decodeURIComponent(path).split("/")].filter(Boolean);
+      const stack = [];
+      for (const part of parts) {
+        if (part === ".") continue;
+        if (part === "..") stack.pop();
+        else stack.push(part);
+      }
+      return stack.join("/") + (fragment ? `#${fragment}` : "");
+    }
+
+    function splitHref(href) {
+      const hash = href.indexOf("#");
+      if (hash === -1) return { path: decodeURIComponent(href), fragment: "" };
+      return { path: decodeURIComponent(href.slice(0, hash)), fragment: decodeURIComponent(href.slice(hash + 1)) };
+    }
+
+    function dirname(path) {
+      const index = path.lastIndexOf("/");
+      return index === -1 ? "" : path.slice(0, index);
+    }
+
+    function fallbackTitle(path) {
+      return stripExtension(path.split("/").pop() || "Untitled").replace(/[_-]+/g, " ").replace(/\b\w/g, char => char.toUpperCase());
+    }
+
+    function slugify(value, fallback) {
+      const slug = value.normalize("NFKD")
+        .replace(/[^\p{L}\p{N}\s.-]+/gu, "")
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, "-")
+        .replace(/^[._-]+|[._-]+$/g, "");
+      return slug || fallback;
+    }
+
+    function stripExtension(name) {
+      return name.replace(/\.[^.]+$/, "");
+    }
+
+    function cleanText(value) {
+      return value.replace(/\s+/g, " ").trim();
+    }
+
+    function yamlString(value) {
+      return `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+    }
+
+    function localName(node) {
+      return node.localName || node.nodeName.split(":").pop();
+    }
+
+    function escapeRegExp(value) {
+      return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    function setStatus(message, kind = "") {
+      statusEl.textContent = message;
+      statusEl.className = `status ${kind}`.trim();
+    }
+
+    function log(message) {
+      if (logEl.textContent === "No files converted yet.") logEl.textContent = "";
+      logEl.textContent += `${message}\n`;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function downloadBlob(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+  </script>
+</body>
+</html>

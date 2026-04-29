@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/epub_to_markdown.py" ]]; then
+  PROJECT_DIR="$SCRIPT_DIR"
+else
+  PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+fi
+CONVERTER="$PROJECT_DIR/epub_to_markdown.py"
+OUTPUT_ROOT="${EPUB_MD_OUTPUT_ROOT:-$HOME/Documents/Book Markdown}"
+NOTIFY="${EPUB_MD_NOTIFY:-1}"
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  epub2md book.epub [book2.epub ...]
+
+Environment:
+  EPUB_MD_OUTPUT_ROOT  Output parent directory.
+                       Defaults to ~/Documents/Book Markdown
+
+Examples:
+  bin/epub2md ~/Books/example.epub
+  EPUB_MD_OUTPUT_ROOT=./converted bin/epub2md ~/Books/example.epub
+USAGE
+}
+
+if [[ "$#" -eq 0 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+mkdir -p "$OUTPUT_ROOT"
+
+for epub in "$@"; do
+  if [[ ! -f "$epub" ]]; then
+    echo "Not a file: $epub" >&2
+    exit 2
+  fi
+
+  case "$epub" in
+    *.epub|*.EPUB) ;;
+    *)
+      echo "Not an EPUB file: $epub" >&2
+      exit 2
+      ;;
+  esac
+
+  base="$(basename "$epub")"
+  stem="${base%.*}"
+  output="$OUTPUT_ROOT/$stem-markdown"
+
+  if [[ -e "$output" ]]; then
+    stamp="$(date +%Y%m%d-%H%M%S)"
+    output="$OUTPUT_ROOT/$stem-markdown-$stamp"
+  fi
+
+  python3 "$CONVERTER" "$epub" -o "$output"
+  echo "$output"
+
+  if [[ "$NOTIFY" != "0" ]] && command -v osascript >/dev/null 2>&1; then
+    osascript -e "display notification \"Markdown saved to $output\" with title \"EPUB converted\"" >/dev/null 2>&1 || true
+  fi
+done

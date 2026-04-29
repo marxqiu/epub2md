@@ -1,0 +1,11 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+
+# Local conversion outputs
+*-markdown/
+determined-markdown/
+becoming-bulletproof-markdown/
+
+# Local packaged app builds
+dist/
